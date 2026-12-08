@@ -7,11 +7,20 @@ const { version } = JSON.parse(await readFile(new URL('../package.json', import.
 const expected = 'Версия ' + version;
 const address = 'http://127.0.0.1:' + port + '/json/list';
 const deadline = Date.now() + 40_000;
+const remaining = () => Math.max(1, deadline - Date.now());
+async function bounded(promise, limit) {
+  let timer;
+  try {
+    return await Promise.race([promise, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('DevTools deadline expired.')), limit);
+    })]);
+  } finally { clearTimeout(timer); }
+}
 let ready = false;
 do {
   let client;
   try {
-    const response = await fetch(address, { signal: AbortSignal.timeout(1500), redirect: 'error' });
+    const response = await fetch(address, { signal: AbortSignal.timeout(Math.min(1500, remaining())), redirect: 'error' });
     const target = (await response.json()).find((page) => page.url === 'claudo-desktop://app/');
     if (!target?.webSocketDebuggerUrl) continue;
     const websocket = new URL(target.webSocketDebuggerUrl);
@@ -19,7 +28,7 @@ do {
       throw new Error('Unexpected DevTools endpoint.');
     }
     client = new CdpClient(websocket.href);
-    await client.connect();
+    await bounded(client.connect(), Math.min(3000, remaining()));
     const result = await client.send('Runtime.evaluate', { awaitPromise: true, returnByValue: true, expression: `(async () => {
       const account = document.getElementById('account');
       const menu = document.getElementById('popover');
@@ -28,7 +37,7 @@ do {
       if (snapshot?.value?.version !== ${JSON.stringify(version)}) return false;
       if (menu.hidden || !menu.textContent.includes(${JSON.stringify(expected)})) account.click();
       return !menu.hidden && menu.textContent.includes(${JSON.stringify(expected)});
-    })()` });
+    })()` }, { timeoutMs: Math.min(5000, remaining()) });
     if (result?.result?.value === true) { ready = true; break; }
   } catch (error) {
     if (error.message === 'Unexpected DevTools endpoint.') throw error;
