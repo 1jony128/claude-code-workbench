@@ -1,0 +1,62 @@
+name: Windows preview check
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-preview-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  portable:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            arch: x64
+          - os: windows-11-arm
+            arch: arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Fetch and verify the release archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Get-Content 'package.json' | ConvertFrom-Json).version
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Unexpected release version.' }
+          $tag = "v$version"
+          $archive = "Code-Workbench-$version-Windows-$env:ARCH.zip"
+          gh release download $tag --repo "$env:GITHUB_REPOSITORY" --pattern $archive --pattern 'SHA256SUMS.txt' --dir portable
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $checks = @(Get-Content 'portable/SHA256SUMS.txt' | Where-Object { $_ -match "^([a-f0-9]{64}) {2}$([regex]::Escape($archive))$" })
+          if ($checks.Count -ne 1) { throw 'Release has no unique checksum for this archive.' }
+          $expected = $checks[0].Split(' ')[0]
+          $actual = (Get-FileHash -Algorithm SHA256 "portable/$archive").Hash
+          if ($actual -ne $expected) { throw 'Release archive checksum mismatch.' }
+          Expand-Archive -Path "portable/$archive" -DestinationPath 'portable/app'
+      - name: Run native Windows checks
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Test-Path "$env:SystemRoot/System32/OpenSSH/ssh.exe")) {
+            Add-WindowsCapability -Online -Name 'OpenSSH.Client~~~~0.0.1.0' | Out-Null
+          }
+          $app = (Resolve-Path 'portable/app').Path
+          $env:ELECTRON_RUN_AS_NODE = '1'
+          $env:CODE_WORKBENCH_PROFILE = Join-Path $env:RUNNER_TEMP 'workbench-test-profile'
+          $qa = Join-Path $app 'qa-windows-portable.mjs'
+          $out = Join-Path $env:RUNNER_TEMP 'workbench-test.stdout'
+          $err = Join-Path $env:RUNNER_TEMP 'workbench-test.stderr'
+          $result = Start-Process -FilePath (Join-Path $app 'Code Workbench.exe') -ArgumentList "`"$qa`"" -Wait -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+          Get-Content $out
+          Get-Content $err
+          exit $result.ExitCode
