@@ -25,4 +25,6 @@ npm run build:mac
 
 The app bundle is under `apps/claudo-desktop/dist`. For Windows, build from macOS or Linux with CMake and the verified models: `npm run build:win -- x64` or `npm run build:win -- arm64`. A Windows ZIP needs to be fully extracted before running `Code Workbench.exe`.
 
+For source builds or optional local dictation on macOS, download the pinned [Whisper model](https://huggingface.co/ggerganov/whisper.cpp/resolve/fb5ed9369c26eaf08392504d8446da431e0fffb9/ggml-large-v3-turbo-q5_0.bin) and [Silero VAD model](https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin) into a directory you own. Point `CLAUDO_DICTATION_MODELS` to it before building or launching. The builder checks both files against hashes in the source; it aborts if they do not match.
+
 This repository carries a clean, independent source snapshot, not the original workspace or its Git history. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for inherited components.
