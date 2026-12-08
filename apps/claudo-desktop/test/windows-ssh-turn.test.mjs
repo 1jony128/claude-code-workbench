@@ -8,6 +8,23 @@ import { once } from 'node:events';
 import { executeWindowsSshFileTool, startWindowsSshTurn } from '../windows-ssh-turn.mjs';
 import { sshDirectoryIdentity, validWindowsSshRoot } from '../cli.mjs';
 
+test('Windows PowerShell host paths cannot introduce project-relative module lookups', async () => {
+  const { windowsPowerShellHostPath } = await import('../windows-process-job.mjs');
+  const cwd = String.raw`C:\Work\Project`;
+  const alias = String.raw`C:\Aliases\Modules`;
+  const absent = alias + String.raw`\Uninstalled`;
+  const canonical = (path) => {
+    if (path === absent) throw Object.assign(new Error('Missing fixture directory'), { code: 'ENOENT' });
+    return path === alias ? cwd + String.raw`\Modules` : path;
+  };
+  for (const path of ['modules', String.raw`C:modules`, String.raw`\\host\share`,
+    cwd, cwd + String.raw`\Modules`, alias, absent, cwd + String.raw`\..\Project\Cache`]) {
+    assert.equal(windowsPowerShellHostPath(path, cwd, canonical), false, path);
+  }
+  assert.equal(windowsPowerShellHostPath(String.raw`C:\Program Files\PowerShell\Modules`, cwd, canonical), true);
+  assert.equal(windowsPowerShellHostPath(String.raw`D:\Cache\ModuleAnalysisCache`, cwd, canonical), true);
+});
+
 test('Windows project roots accept local drive paths, not drive roots, UNC paths or device paths', () => {
   assert.equal(validWindowsSshRoot(String.raw`C:\Users\Friend\Local Project`), true);
   for (const path of ['C:\\', String.raw`\\server\share`, String.raw`\\?\C:\Users`, 'C:relative', String.raw`C:\project:stream`]) {
