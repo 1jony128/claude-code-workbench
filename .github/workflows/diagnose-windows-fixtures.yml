@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        apartment: [STA, MTA]
+        environment: [filtered, inherited]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -21,7 +21,7 @@ jobs:
       - name: Trace only synthetic PDF and connector fixtures
         shell: bash
         env:
-          FIXTURE_APARTMENT: ${{ matrix.apartment }}
+          FIXTURE_ENVIRONMENT: ${{ matrix.environment }}
         run: |
           cd apps/claudo-desktop
           node --input-type=module <<'JS'
@@ -41,7 +41,7 @@ jobs:
             ['  $encoding =', "  [Console]::Error.WriteLine('wrapper encoding'); $encoding ="],
             ['  Set-Location', "  [Console]::Error.WriteLine('wrapper cwd'); Set-Location"],
             ['  ${script}', "  [Console]::Error.WriteLine('wrapper script'); ${script}"],
-            ...(process.env.FIXTURE_APARTMENT === 'MTA' ? [['{ cwd, env, windowsHide: true', '{ cwd, env: process.env, windowsHide: true']] : []),
+            ...(process.env.FIXTURE_ENVIRONMENT === 'inherited' ? [['{ cwd, env, windowsHide: true', '{ cwd, env: process.env, windowsHide: true']] : []),
           ]);
           patch('windows-pdf.mjs', [
             ['  $owner =', "  [Console]::Error.WriteLine('pdf input'); $owner ="],
@@ -49,7 +49,7 @@ jobs:
             ['    $operation =', "    [Console]::Error.WriteLine('pdf load'); $operation ="],
             ['    $document =', "    [Console]::Error.WriteLine('pdf task ready'); $document ="],
             ['    if ($inputFrame.last', "    [Console]::Error.WriteLine('pdf document ready'); if ($inputFrame.last"],
-            ['          [System.WindowsRuntimeSystemExtensions]::AsTask', "          [Console]::Error.WriteLine('pdf render'); [System.WindowsRuntimeSystemExtensions]::AsTask"],
+            ['          $renderOperation =', "          [Console]::Error.WriteLine('pdf render'); $renderOperation ="],
             ['          if ($frame.Size', "          [Console]::Error.WriteLine('pdf render done'); if ($frame.Size"],
             ['child.stderr.resume();', "child.stderr.on('data', (data) => console.error(String(data)));"],
           ]);
@@ -59,7 +59,7 @@ jobs:
           ]);
           JS
           cat > probe.mjs <<'JS'
-          import { spawnWindowsJob } from './windows-process-job.mjs';
+          import { spawnWindowsJob } from './trace-process-job.mjs';
           import { spawn } from 'node:child_process';
           import { join } from 'node:path';
           import { tmpdir } from 'node:os';
@@ -81,6 +81,8 @@ jobs:
           await observe('raw', spawn(exe, ['-NoProfile', '-NonInteractive', '-EncodedCommand', payload], { windowsHide: true }));
           await observe('wrapped', spawnWindowsJob(tmpdir(), script));
           JS
+          cp windows-process-job.mjs trace-process-job.mjs
+          node --input-type=module -e "import { execFileSync } from 'node:child_process'; import { writeFileSync } from 'node:fs'; writeFileSync('windows-process-job.mjs', execFileSync('git', ['show', 'HEAD:apps/claudo-desktop/windows-process-job.mjs']));"
       - name: Run marked probes in the Windows host shell
         shell: pwsh
         run: |

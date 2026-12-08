@@ -31,6 +31,8 @@ const script = String.raw`
       $_.GetGenericArguments().Length -eq 1 -and $_.GetParameters().Length -eq 1 -and
       $_.GetParameters()[0].ParameterType.Name -eq ('IAsyncOperation' + [char]96 + '1')
   } | Select-Object -First 1
+  $actionType = [Windows.Foundation.IAsyncAction, Windows.Foundation, ContentType = WindowsRuntime]
+  $asActionTask = [System.WindowsRuntimeSystemExtensions].GetMethod('AsTask', [type[]] @($actionType))
   $source = [IO.MemoryStream]::new($bytes, $false)
   $randomAccess = [System.IO.WindowsRuntimeStreamExtensions]::AsRandomAccessStream($source)
   try {
@@ -53,7 +55,8 @@ const script = String.raw`
         $options.DestinationHeight = [Math]::Max(1, [Math]::Floor($height * $scale))
         $frame = $memoryType::new()
         try {
-          [System.WindowsRuntimeSystemExtensions]::AsTask($page.RenderToStreamAsync($frame, $options)).GetAwaiter().GetResult()
+          $renderOperation = $page.RenderToStreamAsync($frame, $options)
+          $asActionTask.Invoke($null, @($renderOperation)).GetAwaiter().GetResult()
           if ($frame.Size -gt $remaining) { exit 22 }
           $remaining -= $frame.Size
           $frame.Seek(0)

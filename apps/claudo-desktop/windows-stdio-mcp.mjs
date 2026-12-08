@@ -88,8 +88,10 @@ export function openWindowsStdioTransport(configuration, { signal, allowed, star
   let ready, failReady;
   const startup = new Promise((resolve, reject) => { ready = resolve; failReady = reject; });
   void startup.catch(() => {});
+  let markTerminated;
+  const terminated = new Promise((resolve) => { markTerminated = resolve; });
   const close = (error = new Error('The local connector closed.')) => {
-    if (closed) return;
+    if (closed) return terminated;
     closed = true;
     signal.removeEventListener('abort', stop);
     failReady(error);
@@ -97,6 +99,7 @@ export function openWindowsStdioTransport(configuration, { signal, allowed, star
     pending = undefined;
     child.stdin.destroy();
     child.kill();
+    return terminated;
   };
   const stop = () => close(signal.reason);
   const write = (value) => child.stdin.write(JSON.stringify(value) + '\n');
@@ -151,7 +154,7 @@ export function openWindowsStdioTransport(configuration, { signal, allowed, star
   child.stderr.resume(); // Diagnostics can contain manifest credentials; never relay them.
   child.stdin.on('error', () => close());
   child.once('error', () => close());
-  child.once('close', () => close());
+  child.once('close', () => { markTerminated(); close(); });
   signal.addEventListener('abort', stop, { once: true });
 
   return {

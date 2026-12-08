@@ -96,7 +96,7 @@ async function openWindowsStdioMcp(configuration, options) {
     const secretEnv = Object.entries(configuration.env ?? {}).flatMap(([name, value]) =>
       /AUTH|TOKEN|PASSWORD|SECRET|KEY|CREDENTIAL/i.test(name) ? [value] : []);
     return localClient(transport.send, transport.close, [configuration.command, configuration.cwd, ...secretEnv]);
-  } catch (error) { transport.close(); throw error; }
+  } catch (error) { await transport.close(); throw error; }
 }
 
 // This transport uses the exact user-configured endpoint. Model input never provides an address or headers.
