@@ -62,6 +62,7 @@ public static class ClaudeCommandJob {
 export function spawnWindowsJob(cwd, script, extraTypes = '') {
   const bootstrap = Buffer.from(`
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 try {
   Add-Type -TypeDefinition @'
 ${jobClass}

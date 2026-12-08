@@ -7,6 +7,10 @@ jobs:
   diagnose:
     runs-on: windows-2025
     timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        apartment: [STA, MTA]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -16,6 +20,8 @@ jobs:
           node-version: '24'
       - name: Trace only synthetic PDF and connector fixtures
         shell: bash
+        env:
+          FIXTURE_APARTMENT: ${{ matrix.apartment }}
         run: |
           cd apps/claudo-desktop
           node --input-type=module <<'JS'
@@ -28,6 +34,7 @@ jobs:
             }
             writeFileSync(path, code);
           }
+          if (process.env.FIXTURE_APARTMENT === 'MTA') patch('windows-process-job.mjs', [["'-NoLogo', '-NoProfile'", "'-NoLogo', '-Mta', '-NoProfile'"]]);
           patch('windows-pdf.mjs', [
             ['  $owner =', "  [Console]::Error.WriteLine('pdf input'); $owner ="],
             ['  $bytes =', "  [Console]::Error.WriteLine('pdf input ready'); $bytes ="],
@@ -43,4 +50,4 @@ jobs:
             ['    if (!started) {', "    if (!started) { console.error('MCP handshake', JSON.stringify(line));"],
           ]);
           JS
-          node --test --test-name-pattern='native Windows SSH renders|Native Windows launcher preserves|Windows PowerShell runs' test/windows-ssh-turn.test.mjs test/windows-stdio-mcp.test.mjs
+          node --test --test-isolation=none --test-reporter=tap --test-name-pattern='native Windows SSH renders|Native Windows launcher preserves|Windows PowerShell runs' test/windows-ssh-turn.test.mjs test/windows-stdio-mcp.test.mjs

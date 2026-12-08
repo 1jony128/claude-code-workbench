@@ -272,7 +272,7 @@ test('Windows PowerShell runs in the project, preserves Cyrillic and can be stop
   const cwd = await realpath(await mkdtemp(join(tmpdir(), 'claudo-ssh-shell-native-')));
   try {
     const { output, failed } = await runWindowsSshCommand(cwd, { command:
-      "[IO.File]::WriteAllText('fixture.txt', 'Привет'); Write-Output 'Привет'" }, t.signal);
+      "Write-Progress -Activity 'Fixture' -Status 'Working'; [IO.File]::WriteAllText('fixture.txt', 'Привет'); Write-Output 'Привет'" }, t.signal);
     assert.equal(failed, false, output);
     assert.equal(output, 'Привет');
     assert.equal(await readFile(join(cwd, 'fixture.txt'), 'utf8'), 'Привет');
