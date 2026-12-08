@@ -11,6 +11,9 @@ concurrency:
 
 jobs:
   portable:
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write # Read draft assets before they are public.
     strategy:
       fail-fast: false
       matrix:
@@ -59,4 +62,30 @@ jobs:
           $result = Start-Process -FilePath (Join-Path $app 'Code Workbench.exe') -ArgumentList "`"$qa`"" -Wait -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
           Get-Content $out
           Get-Content $err
-          exit $result.ExitCode
+          if ($result.ExitCode -ne 0) { exit $result.ExitCode }
+      - name: Launch the desktop UI with a disposable profile
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:CODE_WORKBENCH_PROFILE = Join-Path $env:RUNNER_TEMP 'workbench-gui-profile'
+          $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+          $listener.Start()
+          $port = $listener.LocalEndpoint.Port
+          $listener.Stop()
+          $exe = (Resolve-Path 'portable/app/Code Workbench.exe').Path
+          $app = Start-Process -FilePath $exe -ArgumentList '--remote-debugging-address=127.0.0.1',"--remote-debugging-port=$port" -PassThru
+          try {
+            $deadline = (Get-Date).AddSeconds(35)
+            do {
+              if ($app.HasExited) { throw 'Desktop exited before its renderer was ready.' }
+              try { $pages = Invoke-RestMethod -Uri "http://127.0.0.1:$port/json/list" -TimeoutSec 2 } catch { $pages = @() }
+              if (@($pages | Where-Object { $_.url -eq 'claudo-desktop://app/' -and $_.title -eq 'Code Workbench' }).Count -eq 1) {
+                Write-Output 'PASS Windows desktop renderer started with a clean profile.'
+                exit 0
+              }
+              Start-Sleep -Milliseconds 250
+            } while ((Get-Date) -lt $deadline)
+            throw 'Desktop renderer did not start.'
+          } finally {
+            if (-not $app.HasExited) { Stop-Process -Id $app.Id -ErrorAction SilentlyContinue }
+          }
