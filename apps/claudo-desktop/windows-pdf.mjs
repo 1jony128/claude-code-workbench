@@ -56,7 +56,7 @@ const script = String.raw`
         $frame = $memoryType::new()
         try {
           $renderOperation = $page.RenderToStreamAsync($frame, $options)
-          $asActionTask.Invoke($null, @($renderOperation)).GetAwaiter().GetResult()
+          [void]($asActionTask.Invoke($null, @($renderOperation)).GetAwaiter().GetResult())
           if ($frame.Size -gt $remaining) { exit 22 }
           $remaining -= $frame.Size
           $frame.Seek(0)

@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        environment: [filtered, inherited]
+        environment: [matrix, inherited]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -41,7 +41,8 @@ jobs:
             ['  $encoding =', "  [Console]::Error.WriteLine('wrapper encoding'); $encoding ="],
             ['  Set-Location', "  [Console]::Error.WriteLine('wrapper cwd'); Set-Location"],
             ['  ${script}', "  [Console]::Error.WriteLine('wrapper script'); ${script}"],
-            ...(process.env.FIXTURE_ENVIRONMENT === 'inherited' ? [['{ cwd, env, windowsHide: true', '{ cwd, env: process.env, windowsHide: true']] : []),
+            ["extraTypes = ''", "extraTypes = '', selectEnv = (env) => env"],
+            ['{ cwd, env, windowsHide: true', '{ cwd, env: selectEnv(env), windowsHide: true'],
           ]);
           patch('windows-pdf.mjs', [
             ['  $owner =', "  [Console]::Error.WriteLine('pdf input'); $owner ="],
@@ -79,7 +80,18 @@ jobs:
           const script = "[Console]::WriteLine('ready'); [Console]::WriteLine([Console]::In.ReadLine()); exit 0";
           const payload = Buffer.from(script, 'utf16le').toString('base64');
           await observe('raw', spawn(exe, ['-NoProfile', '-NonInteractive', '-EncodedCommand', payload], { windowsHide: true }));
-          await observe('wrapped', spawnWindowsJob(tmpdir(), script));
+          const extras = Object.keys(process.env).filter((name) => /^(ALLUSERSPROFILE|COMMONPROGRAMFILES.*|NUMBER_OF_PROCESSORS|PROCESSOR_.*|OS|USERDOMAIN.*|COMPUTERNAME|LOGONSERVER|SESSIONNAME|PROMPT|PS.*|POWERSHELL.*|DOTNET.*|DISABLE_.*|CI|GITHUB_ACTIONS)$/i.test(name));
+          const select = (match) => (env) => ({ ...env, ...Object.fromEntries(extras.filter((name) => match.test(name)).map((name) => [name, process.env[name]])) });
+          const variants = {
+            filtered: (env) => env,
+            users: select(/^(ALLUSERSPROFILE|USERDOMAIN.*|COMPUTERNAME|LOGONSERVER|SESSIONNAME)$/i),
+            system: select(/^(COMMONPROGRAMFILES.*|NUMBER_OF_PROCESSORS|PROCESSOR_.*|OS|PROMPT)$/i),
+            shell: select(/^(PS.*|POWERSHELL.*|DOTNET.*|DISABLE_.*|CI|GITHUB_ACTIONS)$/i),
+            allGroups: select(/./u),
+            inherited: () => process.env,
+          };
+          const group = process.env.FIXTURE_ENVIRONMENT === 'inherited' ? ['inherited'] : Object.keys(variants);
+          await Promise.all(group.map((name) => observe(name, spawnWindowsJob(tmpdir(), script, '', variants[name]))));
           JS
           cp windows-process-job.mjs trace-process-job.mjs
           node --input-type=module -e "import { execFileSync } from 'node:child_process'; import { writeFileSync } from 'node:fs'; writeFileSync('windows-process-job.mjs', execFileSync('git', ['show', 'HEAD:apps/claudo-desktop/windows-process-job.mjs']));"
@@ -88,4 +100,6 @@ jobs:
         run: |
           cd apps/claudo-desktop
           node probe.mjs
+          if ($env:FIXTURE_ENVIRONMENT -ne 'inherited') { exit 0 }
+          (Get-Content windows-process-job.mjs -Raw).Replace('{ cwd, env, windowsHide: true', '{ cwd, env: process.env, windowsHide: true') | Set-Content windows-process-job.mjs
           node --test --test-isolation=none --test-reporter=tap '--test-name-pattern=native Windows SSH renders|Native Windows launcher preserves|Windows PowerShell runs' test/windows-ssh-turn.test.mjs test/windows-stdio-mcp.test.mjs
