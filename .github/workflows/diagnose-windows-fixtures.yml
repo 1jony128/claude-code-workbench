@@ -1,0 +1,104 @@
+name: Diagnose Windows fixtures
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: windows-11-arm
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [filtered, inherited]
+    env:
+      FIXTURE_ENVIRONMENT: ${{ matrix.environment }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '24'
+      - name: Trace only synthetic PDF and connector fixtures
+        shell: bash
+        run: |
+          cd apps/claudo-desktop
+          node --input-type=module <<'JS'
+          import { readFileSync, writeFileSync } from 'node:fs';
+          function patch(path, replacements) {
+            let code = readFileSync(path, 'utf8');
+            for (const [before, after] of replacements) {
+              if (!code.includes(before)) throw new Error('Missing fixture trace point: ' + before);
+              code = code.replace(before, after);
+            }
+            writeFileSync(path, code);
+          }
+          patch('windows-process-job.mjs', [
+            ["$ErrorActionPreference = 'Stop'", "[Console]::Error.WriteLine('wrapper start'); $ErrorActionPreference = 'Stop'"],
+            ['  Add-Type -TypeDefinition', "  [Console]::Error.WriteLine('wrapper compile'); Add-Type -TypeDefinition"],
+            ['  [ClaudeCommandJob]::Bind()', "  [Console]::Error.WriteLine('wrapper bind'); [ClaudeCommandJob]::Bind()"],
+            ['  $encoding =', "  [Console]::Error.WriteLine('wrapper encoding'); $encoding ="],
+            ['  Set-Location', "  [Console]::Error.WriteLine('wrapper cwd'); Set-Location"],
+            ['  ${script}', "  [Console]::Error.WriteLine('wrapper script'); ${script}"],
+            ["extraTypes = ''", "extraTypes = '', selectEnv = (env) => env"],
+            ['{ cwd, env, windowsHide: true', '{ cwd, env: selectEnv(env), windowsHide: true'],
+          ]);
+          patch('windows-pdf.mjs', [
+            ['  $owner =', "  [Console]::Error.WriteLine('pdf input'); $owner ="],
+            ['  $bytes =', "  [Console]::Error.WriteLine('pdf input ready'); $bytes ="],
+            ['    $operation =', "    [Console]::Error.WriteLine('pdf load'); $operation ="],
+            ['    $document =', "    [Console]::Error.WriteLine('pdf task ready'); $document ="],
+            ['    if ($inputFrame.last', "    [Console]::Error.WriteLine('pdf document ready'); if ($inputFrame.last"],
+            ['          $renderOperation =', "          [Console]::Error.WriteLine('pdf render'); $renderOperation ="],
+            ['          if ($frame.Size', "          [Console]::Error.WriteLine('pdf render done'); if ($frame.Size"],
+            ['child.stderr.resume();', "child.stderr.on('data', (data) => console.error(String(data)));"],
+          ]);
+          patch('windows-stdio-mcp.mjs', [
+            ['child.stderr.resume();', "child.stderr.on('data', (data) => console.error(String(data)));"],
+            ['    if (!started) {', "    if (!started) { console.error('MCP handshake', JSON.stringify(line));"],
+          ]);
+          JS
+          cat > probe.mjs <<'JS'
+          import { spawnWindowsJob } from './trace-process-job.mjs';
+          import { spawn } from 'node:child_process';
+          import { join } from 'node:path';
+          import { tmpdir } from 'node:os';
+          import { existsSync } from 'node:fs';
+          const exe = join(process.env.SystemRoot, 'System32','WindowsPowerShell','v1.0','powershell.exe');
+          const observe = (label, child) => new Promise((resolve) => {
+            const start = Date.now();
+            const log = (...values) => console.log(label, Date.now() - start, ...values);
+            child.on('spawn', () => log('spawned'));
+            child.on('error', (err) => log(err.message));
+            child.stdout.on('data', (b) => log('stdout', String(b)));
+            child.stderr.on('data', (b) => log('stderr', String(b)));
+            const timer = setTimeout(() => { log('expired'); child.kill(); }, 18000);
+            child.on('close', (c, s) => { clearTimeout(timer); log('close', c, s); resolve(); });
+            child.stdin.on('error', (err) => log('stdin', err.code));
+            child.stdin.write('probe\n');
+          });
+          const script = "[Console]::WriteLine('ready'); [Console]::WriteLine([Console]::In.ReadLine()); exit 0";
+          const payload = Buffer.from(script, 'utf16le').toString('base64');
+          await observe('raw', spawn(exe, ['-NoProfile', '-NonInteractive', '-EncodedCommand', payload], { windowsHide: true }));
+          const cache = process.env.PSModuleAnalysisCachePath;
+          console.log('architecture:', process.arch, 'host cache configured:', !!cache);
+          const paths = ['System32', 'SysArm32', 'SysWOW64'];
+          for (const dir of paths) {
+            const bin = join(process.env.SystemRoot, dir, 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+            console.log(dir, existsSync(bin));
+          }
+          await observe(process.env.FIXTURE_ENVIRONMENT, spawnWindowsJob(tmpdir(), script, '', env => process.env.FIXTURE_ENVIRONMENT === 'inherited' ? process.env : env));
+
+          JS
+          cp windows-process-job.mjs trace-process-job.mjs
+          node --input-type=module -e "import { execFileSync } from 'node:child_process'; import { writeFileSync } from 'node:fs'; writeFileSync('windows-process-job.mjs', execFileSync('git', ['show', 'HEAD:apps/claudo-desktop/windows-process-job.mjs']));"
+      - name: Run marked probes in the Windows host shell
+        shell: pwsh
+        run: |
+          cd apps/claudo-desktop
+          node probe.mjs
+          if ($env:FIXTURE_ENVIRONMENT -eq 'inherited') {
+            (Get-Content windows-process-job.mjs -Raw).Replace('{ cwd, env, windowsHide: true', '{ cwd, env: process.env, windowsHide: true') | Set-Content windows-process-job.mjs
+          }
+          node --test --test-isolation=none --test-reporter=tap '--test-name-pattern=native Windows SSH renders|Native Windows launcher preserves|Windows PowerShell runs' test/windows-ssh-turn.test.mjs test/windows-stdio-mcp.test.mjs
