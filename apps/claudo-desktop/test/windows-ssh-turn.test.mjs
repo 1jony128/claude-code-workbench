@@ -10,19 +10,24 @@ import { sshDirectoryIdentity, validWindowsSshRoot } from '../cli.mjs';
 
 test('Windows PowerShell host paths cannot introduce project-relative module lookups', async () => {
   const { windowsPowerShellHostPath } = await import('../windows-process-job.mjs');
-  const cwd = String.raw`C:\Work\Project`;
+  const cwd = String.raw`C:\Temp\Worker`;
+  const workspace = String.raw`C:\Work\Project`;
+  const roots = [cwd, workspace];
+  const networkAlias = String.raw`C:\Aliases\Network`;
   const alias = String.raw`C:\Aliases\Modules`;
   const absent = alias + String.raw`\Uninstalled`;
   const canonical = (path) => {
     if (path === absent) throw Object.assign(new Error('Missing fixture directory'), { code: 'ENOENT' });
-    return path === alias ? cwd + String.raw`\Modules` : path;
+    if (path === networkAlias) return String.raw`\\host\share`;
+    return path === alias ? workspace + String.raw`\Modules` : path;
   };
   for (const path of ['modules', String.raw`C:modules`, String.raw`\\host\share`,
-    cwd, cwd + String.raw`\Modules`, alias, absent, cwd + String.raw`\..\Project\Cache`]) {
-    assert.equal(windowsPowerShellHostPath(path, cwd, canonical), false, path);
+    cwd, workspace, workspace + String.raw`\Modules`, alias, absent, networkAlias,
+    workspace + String.raw`\..\Project\Cache`]) {
+    assert.equal(windowsPowerShellHostPath(path, roots, canonical), false, path);
   }
-  assert.equal(windowsPowerShellHostPath(String.raw`C:\Program Files\PowerShell\Modules`, cwd, canonical), true);
-  assert.equal(windowsPowerShellHostPath(String.raw`D:\Cache\ModuleAnalysisCache`, cwd, canonical), true);
+  assert.equal(windowsPowerShellHostPath(String.raw`C:\Program Files\PowerShell\Modules`, roots, canonical), true);
+  assert.equal(windowsPowerShellHostPath(String.raw`D:\Cache\ModuleAnalysisCache`, roots, canonical), true);
 });
 
 test('Windows project roots accept local drive paths, not drive roots, UNC paths or device paths', () => {

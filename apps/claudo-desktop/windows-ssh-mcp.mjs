@@ -195,7 +195,7 @@ function windowsMcpResult(result, client, key) {
   return { output: description || 'The connector returned no supported content.', failed: result.isError === true || !output };
 }
 
-export async function discoverWindowsMcp(configurations, { key, signal, canUse, onUnavailable, fetcher, stdioStart, authorize }) {
+export async function discoverWindowsMcp(configurations, { key, signal, canUse, onUnavailable, fetcher, stdioStart, authorize, workspaceRoots }) {
   const entries = Object.entries(configurations).slice(0, 16);
   const opened = await Promise.all(entries.map(async ([id, configuration]) => {
     const allowed = () => canUse(id, configuration) === true;
@@ -203,7 +203,7 @@ export async function discoverWindowsMcp(configurations, { key, signal, canUse, 
     let client;
     try {
       client = configuration.type === 'stdio'
-        ? await openWindowsStdioMcp(configuration, { signal, allowed, start: stdioStart })
+        ? await openWindowsStdioMcp(configuration, { signal, allowed, start: stdioStart, workspaceRoots })
         : await openWindowsHttpMcp(configuration, { signal, allowed, fetcher,
           ...(configuration.nativeOAuth && { getToken: (url, requestSignal) => authorize(id, url, requestSignal, allowed) }) });
       const tools = new Map(), cursors = new Set();

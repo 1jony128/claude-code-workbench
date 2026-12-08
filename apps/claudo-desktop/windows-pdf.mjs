@@ -77,11 +77,11 @@ const script = String.raw`
   } finally { $randomAccess.Dispose(); $source.Dispose() }
 `;
 
-export function renderWindowsPdfPages(document, { first, last }, signal) {
+export function renderWindowsPdfPages(document, { first, last }, signal, workspaceRoots) {
   signal.throwIfAborted();
   if (process.platform !== 'win32') throw new Error('Windows PDF rendering requires Windows.');
   return new Promise((resolve, reject) => {
-    const child = spawnWindowsJob(tmpdir(), script);
+    const child = spawnWindowsJob(tmpdir(), script, { workspaceRoots });
     const chunks = [];
     let length = 0, exceeded = false, expired = false;
     const stop = () => child.kill();

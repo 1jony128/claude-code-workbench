@@ -17,7 +17,7 @@ const commandScript = String.raw`
   exit $LASTEXITCODE
 `;
 
-export function runWindowsSshCommand(cwd, input, signal, key) {
+export function runWindowsSshCommand(cwd, input, signal, key, workspaceRoots) {
   const { command, timeout = windowsCommandLimit } = input ?? {};
   if (typeof command !== 'string' || !command.trim() || command.includes('\0') || command.length > 65536 ||
       !Number.isInteger(timeout) || timeout < 1 || timeout > windowsCommandLimit) {
@@ -25,7 +25,7 @@ export function runWindowsSshCommand(cwd, input, signal, key) {
   }
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
-    const child = spawnWindowsJob(cwd, commandScript);
+    const child = spawnWindowsJob(cwd, commandScript, { workspaceRoots });
     const chunks = [];
     let bytes = 0, truncated = false, expired = false;
     const collect = (chunk) => {

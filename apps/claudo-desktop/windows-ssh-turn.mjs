@@ -286,7 +286,7 @@ async function readProjectImage(path, mime, canRead) {
   ] };
 }
 
-async function readProjectPdf(path, pages, canRead, signal) {
+async function readProjectPdf(path, pages, canRead, signal, workspaceRoots) {
   const range = pdfPageRange(pages);
   const expected = lstatSync(path, { bigint: true });
   if (expected.nlink !== 1n || !canRead()) throw new Error('The PDF path changed or access was revoked.');
@@ -294,7 +294,7 @@ async function readProjectPdf(path, pages, canRead, signal) {
   if (!document) throw new Error('PDF exceeds 32 MiB. Use a smaller PDF.');
   if (document.toString('ascii', 0, 5) !== '%PDF-') throw new Error('The contents do not match a PDF document.');
   if (!canRead()) throw new Error('The PDF path changed or access was revoked.');
-  const images = await renderWindowsPdfPages(document, range, signal);
+  const images = await renderWindowsPdfPages(document, range, signal, workspaceRoots);
   if (!canRead()) throw new Error('The PDF path changed or access was revoked.');
   const blocks = [];
   for (const [index, data] of images.entries()) {
@@ -332,7 +332,7 @@ export async function executeWindowsSshFileTool(session, name, input, signal, ca
   const extension = extname(path).toLowerCase();
   if (name === 'Read' && extension === '.pdf') {
     if (input.offset !== undefined || input.limit !== undefined) throw new Error('Use pages, not text line options, for a PDF.');
-    return readProjectPdf(path, input.pages, canCommit, signal);
+    return readProjectPdf(path, input.pages, canCommit, signal, [session.cwd, ...Object.keys(session.sshScopes ?? {})]);
   }
   if (name === 'Read' && input.pages !== undefined) throw new Error('The pages option applies only to PDFs.');
   const mime = name === 'Read' && imageTypes.get(extension);
@@ -457,7 +457,7 @@ export function startWindowsSshTurn({ session, gateway, key, content, onAdmitted
         if (!available.some((tool) => tool.name === name)) throw new Error();
         if (name === commandTool.name) {
           if (!hasCommandGrant() || !canLaunchWorkspace() || sshDirectoryIdentity(session.cwd) !== session.primaryIdentity) throw new Error();
-          ({ output, failed } = await runWindowsSshCommand(session.cwd, input, signal, key));
+          ({ output, failed } = await runWindowsSshCommand(session.cwd, input, signal, key, Object.keys(session.sshScopes ?? {})));
         } else if (name === questionTool) {
           if (!validQuestions(input) || redact(JSON.stringify(input), key) !== JSON.stringify(input)) throw new Error();
           output = await confirm(id, name, input);
@@ -494,6 +494,7 @@ export function startWindowsSshTurn({ session, gateway, key, content, onAdmitted
   async function execute() {
     if (session.sideOf || session.sshMode === 'plan' || !Object.keys(mcpServers).length) return run(new Map());
     const connectors = await discoverWindowsMcp(mcpServers, { key, signal, canUse: canUseConnector, fetcher: connectorFetch, stdioStart: connectorStdioStart, authorize: authorizeMcp,
+      workspaceRoots: [session.cwd, ...Object.keys(session.sshScopes ?? {})],
       onUnavailable: (id, reason) => onEvent({ type: 'connector_warning', id, reason }) });
     try { return await run(connectors.tools); }
     finally { void connectors.close().catch(() => {}); }

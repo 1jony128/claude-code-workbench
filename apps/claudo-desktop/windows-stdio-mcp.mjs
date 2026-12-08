@@ -69,20 +69,20 @@ const maxFrame = 512 * 1024;
 export const windowsMcpToolResultFrameLimit = 8 * 1024 ** 2;
 const invalid = 'The local connector returned an invalid MCP response.';
 
-function startChild(configuration) {
+function startChild(configuration, workspaceRoots) {
   const { cwd, command, args, env } = configuration;
   if (!isAbsolute(cwd) || !isAbsolute(command) || (process.platform === 'win32' && !/\.exe$/i.test(command))) {
     throw new Error('Invalid local connector executable.');
   }
-  const child = spawnWindowsJob(cwd, launcher, connectorClass);
+  const child = spawnWindowsJob(cwd, launcher, { extraTypes: connectorClass, workspaceRoots });
   return { child, hello: Buffer.from(JSON.stringify({ command, args, env }), 'utf8').toString('base64') + '\n' };
 }
 
 // The process wrapper keeps stdout reserved for MCP and ties the job to this pipe.
-export function openWindowsStdioTransport(configuration, { signal, allowed, start = startChild }) {
+export function openWindowsStdioTransport(configuration, { signal, allowed, start = startChild, workspaceRoots }) {
   signal.throwIfAborted();
   if (!allowed()) throw new Error('Access to this connector was revoked.');
-  const { child, hello } = start(configuration);
+  const { child, hello } = start(configuration, workspaceRoots);
   let frame = [], length = 0, pending, sequence = 0, closed = false, started = false;
   let launchSent = !hello;
   let ready, failReady;
