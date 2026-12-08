@@ -11,6 +11,8 @@ jobs:
       fail-fast: false
       matrix:
         environment: [matrix, inherited]
+    env:
+      FIXTURE_ENVIRONMENT: ${{ matrix.environment }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -20,8 +22,6 @@ jobs:
           node-version: '24'
       - name: Trace only synthetic PDF and connector fixtures
         shell: bash
-        env:
-          FIXTURE_ENVIRONMENT: ${{ matrix.environment }}
         run: |
           cd apps/claudo-desktop
           node --input-type=module <<'JS'
@@ -90,7 +90,10 @@ jobs:
             allGroups: select(/./u),
             inherited: () => process.env,
           };
-          const group = process.env.FIXTURE_ENVIRONMENT === 'inherited' ? ['inherited'] : Object.keys(variants);
+          const shellKeys = extras.filter((name) => /^(PS.*|POWERSHELL.*|DOTNET.*|DISABLE_.*|CI|GITHUB_ACTIONS)$/i.test(name));
+          console.log('Shell variable names:', shellKeys.join(', '));
+          for (const name of shellKeys) variants[name] = (env) => Object.hasOwn(env, name) ? env : { ...env, [name]: process.env[name] };
+          const group = process.env.FIXTURE_ENVIRONMENT === 'inherited' ? ['inherited'] : ['filtered', 'shell', ...shellKeys];
           await Promise.all(group.map((name) => observe(name, spawnWindowsJob(tmpdir(), script, '', variants[name]))));
           JS
           cp windows-process-job.mjs trace-process-job.mjs
