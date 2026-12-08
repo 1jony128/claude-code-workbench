@@ -82,7 +82,8 @@ ${extraTypes}
 `, 'utf16le').toString('base64');
   const executable = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => environmentNames.has(name.toUpperCase())));
-  env.PSModulePath = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'Modules');
+  // Windows PowerShell can stall during command discovery against its shared cache.
+  env.PSModuleAnalysisCachePath = 'NUL';
   env.NoDefaultCurrentDirectoryInExePath = '1';
   return spawn(executable, ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', bootstrap],
     { cwd, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
