@@ -1,0 +1,65 @@
+name: Build Windows draft assets
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-draft-build
+  cancel-in-progress: false
+
+jobs:
+  portable:
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: '1.4.4'
+      - run: node scripts/check-public-tree.mjs
+      - run: npm ci
+      - run: npm audit --audit-level=high
+      - name: Fetch pinned dictation models
+        run: |
+          set -euo pipefail
+          models="$RUNNER_TEMP/workbench-models"
+          mkdir -m 700 "$models"
+          curl --proto '=https' --retry 2 --max-time 240 -fLsS 'https://huggingface.co/ggerganov/whisper.cpp/resolve/fb5ed9369c26eaf08392504d8446da431e0fffb9/ggml-large-v3-turbo-q5_0.bin' -o "$models/ggml-large-v3-turbo-q5_0.bin"
+          curl --proto '=https' --retry 2 --max-time 60 -fLsS 'https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin' -o "$models/ggml-silero-v6.2.0.bin"
+          echo "CLAUDO_DICTATION_MODELS=$models" >> "$GITHUB_ENV"
+      - name: Build and verify ZIP
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          npm run build:win -- "$ARCH"
+          version="$(node -p "require('./package.json').version")"
+          archive="Code-Workbench-${version}-Windows-${ARCH}.zip"
+          mkdir -p release
+          mv "apps/claudo-desktop/dist/Code-Workbench-${version}-windows-${ARCH}.zip" "release/$archive"
+          zip -qj "release/$archive" LICENSE-OPENCHAMBER THIRD-PARTY-NOTICES.md
+          unzip -tq "release/$archive"
+          (cd release; sha256sum "$archive" > "$archive.sha256")
+          echo "RELEASE_ARCHIVE=$archive" >> "$GITHUB_ENV"
+          echo "RELEASE_TAG=v$version" >> "$GITHUB_ENV"
+      - name: Deliver only to a draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true
+          gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" "release/$RELEASE_ARCHIVE" "release/$RELEASE_ARCHIVE.sha256"
