@@ -27,8 +27,13 @@ const outsideSite = createServer((request, reply) => {
 async function until(check, label, timeout = 10000) {
   const end = Date.now() + timeout;
   do {
-    const value = await check();
-    if (value) return value;
+    try {
+      const value = await check();
+      if (value) return value;
+    } catch (error) {
+      // DevTools can list a newly navigated target before V8 has its document context.
+      if (!/Cannot find default execution context|Execution context was destroyed/.test(error.message)) throw error;
+    }
     await wait(60);
   } while (Date.now() < end);
   throw new Error(label);
@@ -105,7 +110,7 @@ try {
     const reply = await fetch('http://127.0.0.1:' + debug + '/json/list', { signal: AbortSignal.timeout(1000) }).catch(() => null);
     return reply?.ok ? reply.json() : [];
   };
-  const page = await until(async () => (await targets()).find((target) => target.url === 'claudo-desktop://app/'), 'Preview QA app did not open');
+  const page = await until(async () => (await targets()).find((target) => target.url === 'claudo-desktop://app/'), 'Preview QA app did not open', 30_000);
   cdp = new CdpClient(page.webSocketDebuggerUrl);
   await cdp.connect();
   const read = readFrom(cdp);
