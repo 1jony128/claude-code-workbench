@@ -50,4 +50,32 @@ jobs:
             ['    if (!started) {', "    if (!started) { console.error('MCP handshake', JSON.stringify(line));"],
           ]);
           JS
-          node --test --test-isolation=none --test-reporter=tap --test-name-pattern='native Windows SSH renders|Native Windows launcher preserves|Windows PowerShell runs' test/windows-ssh-turn.test.mjs test/windows-stdio-mcp.test.mjs
+          cat > probe.mjs <<'JS'
+          import { spawnWindowsJob } from './windows-process-job.mjs';
+          import { spawn } from 'node:child_process';
+          import { join } from 'node:path';
+          import { tmpdir } from 'node:os';
+          const exe = join(process.env.SystemRoot, 'System32','WindowsPowerShell','v1.0','powershell.exe');
+          const observe = (label, child) => new Promise((resolve) => {
+            const start = Date.now();
+            const log = (...values) => console.log(label, Date.now() - start, ...values);
+            child.on('spawn', () => log('spawned'));
+            child.on('error', (err) => log(err.message));
+            child.stdout.on('data', (b) => log('stdout', String(b)));
+            child.stderr.on('data', (b) => log('stderr', String(b)));
+            const timer = setTimeout(() => { log('expired'); child.kill(); }, 18000);
+            child.on('close', (c, s) => { clearTimeout(timer); log('close', c, s); resolve(); });
+            child.stdin.on('error', (err) => log('stdin', err.code));
+            child.stdin.write('probe\n');
+          });
+          const script = "[Console]::WriteLine('ready'); [Console]::WriteLine([Console]::In.ReadLine()); exit 0";
+          const payload = Buffer.from(script, 'utf16le').toString('base64');
+          await observe('raw', spawn(exe, ['-NoProfile', '-NonInteractive', '-EncodedCommand', payload], { windowsHide: true }));
+          await observe('wrapped', spawnWindowsJob(tmpdir(), script));
+          JS
+      - name: Run marked probes in the Windows host shell
+        shell: pwsh
+        run: |
+          cd apps/claudo-desktop
+          node probe.mjs
+          node --test --test-isolation=none --test-reporter=tap '--test-name-pattern=native Windows SSH renders|Native Windows launcher preserves|Windows PowerShell runs' test/windows-ssh-turn.test.mjs test/windows-stdio-mcp.test.mjs
