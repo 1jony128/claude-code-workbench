@@ -1,0 +1,46 @@
+name: Diagnose Windows fixtures
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '24'
+      - name: Trace only synthetic PDF and connector fixtures
+        shell: bash
+        run: |
+          cd apps/claudo-desktop
+          node --input-type=module <<'JS'
+          import { readFileSync, writeFileSync } from 'node:fs';
+          function patch(path, replacements) {
+            let code = readFileSync(path, 'utf8');
+            for (const [before, after] of replacements) {
+              if (!code.includes(before)) throw new Error('Missing fixture trace point: ' + before);
+              code = code.replace(before, after);
+            }
+            writeFileSync(path, code);
+          }
+          patch('windows-pdf.mjs', [
+            ['  $owner =', "  [Console]::Error.WriteLine('pdf input'); $owner ="],
+            ['  $bytes =', "  [Console]::Error.WriteLine('pdf input ready'); $bytes ="],
+            ['    $operation =', "    [Console]::Error.WriteLine('pdf load'); $operation ="],
+            ['    $document =', "    [Console]::Error.WriteLine('pdf task ready'); $document ="],
+            ['    if ($inputFrame.last', "    [Console]::Error.WriteLine('pdf document ready'); if ($inputFrame.last"],
+            ['          [System.WindowsRuntimeSystemExtensions]::AsTask', "          [Console]::Error.WriteLine('pdf render'); [System.WindowsRuntimeSystemExtensions]::AsTask"],
+            ['          if ($frame.Size', "          [Console]::Error.WriteLine('pdf render done'); if ($frame.Size"],
+            ['child.stderr.resume();', "child.stderr.on('data', (data) => console.error(String(data)));"],
+          ]);
+          patch('windows-stdio-mcp.mjs', [
+            ['child.stderr.resume();', "child.stderr.on('data', (data) => console.error(String(data)));"],
+            ['    if (!started) {', "    if (!started) { console.error('MCP handshake', JSON.stringify(line));"],
+          ]);
+          JS
+          node --test --test-name-pattern='native Windows SSH renders|Native Windows launcher preserves|Windows PowerShell runs' test/windows-ssh-turn.test.mjs test/windows-stdio-mcp.test.mjs
