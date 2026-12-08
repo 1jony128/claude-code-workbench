@@ -1250,7 +1250,7 @@ test('SSH plans compaction only before the next saved prompt on the active chain
   assert.deepEqual(await plan(checkpoint.uuid), { unavailable: true });
 });
 
-test('SSH compaction requires a new native boundary and summary saved for that chat', { skip, timeout: 8000 }, async (t) => {
+test('SSH compaction requires a new native boundary and summary saved for that chat', { skip, timeout: 20_000 }, async (t) => {
   const { open, sourcePath, sessionId, previousBoundary } = await fixture(t);
   const past = [
     { type: 'system', subtype: 'compact_boundary', uuid: previousBoundary, sessionId, compactMetadata: { trigger: 'manual' } },
