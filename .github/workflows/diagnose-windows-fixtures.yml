@@ -81,14 +81,22 @@ jobs:
           const script = "[Console]::WriteLine('ready'); [Console]::WriteLine([Console]::In.ReadLine()); exit 0";
           const payload = Buffer.from(script, 'utf16le').toString('base64');
           await observe('raw', spawn(exe, ['-NoProfile', '-NonInteractive', '-EncodedCommand', payload], { windowsHide: true }));
-          const cache = process.env.PSModuleAnalysisCachePath;
-          console.log('architecture:', process.arch, 'host cache configured:', !!cache);
-          const paths = ['System32', 'SysArm32', 'SysWOW64'];
-          for (const dir of paths) {
-            const bin = join(process.env.SystemRoot, dir, 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-            console.log(dir, existsSync(bin));
-          }
-          await observe(process.env.FIXTURE_ENVIRONMENT, spawnWindowsJob(tmpdir(), script, '', env => process.env.FIXTURE_ENVIRONMENT === 'inherited' ? process.env : env));
+          console.log('architecture:', process.arch, 'host cache configured:', !!process.env.PSModuleAnalysisCachePath);
+          const extras = Object.keys(process.env).filter((name) => /^(ALLUSERSPROFILE|COMMONPROGRAMFILES.*|NUMBER_OF_PROCESSORS|PROCESSOR_.*|OS|USERDOMAIN.*|COMPUTERNAME|LOGONSERVER|SESSIONNAME|PROMPT|PS.*|POWERSHELL.*|DOTNET.*|DISABLE_.*|CI|GITHUB_ACTIONS)$/i.test(name));
+          const select = (match) => (env) => ({ ...env, ...Object.fromEntries(extras.filter((name) => match.test(name)).map((name) => [name, process.env[name]])) });
+          const variants = {
+            filtered: (env) => env,
+            users: select(/^(ALLUSERSPROFILE|USERDOMAIN.*|COMPUTERNAME|LOGONSERVER|SESSIONNAME)$/i),
+            system: select(/^(COMMONPROGRAMFILES.*|NUMBER_OF_PROCESSORS|PROCESSOR_.*|OS|PROMPT)$/i),
+            shell: select(/^(PS.*|POWERSHELL.*|DOTNET.*|DISABLE_.*|CI|GITHUB_ACTIONS)$/i),
+            allGroups: select(/./u),
+            inherited: () => process.env,
+          };
+          const shellKeys = extras.filter((name) => /^(PS.*|POWERSHELL.*|DOTNET.*|DISABLE_.*|CI|GITHUB_ACTIONS)$/i.test(name) && !/^PSModuleAnalysisCachePath$/i.test(name));
+          console.log('Shell variable names:', shellKeys.join(', '));
+          for (const name of shellKeys) variants[name] = (env) => ({ ...env, [name]: process.env[name] });
+          const groups = process.env.FIXTURE_ENVIRONMENT === 'inherited' ? ['inherited','shell', ...shellKeys] : ['filtered','allGroups','users','system'];
+          await Promise.all(groups.map((name) => observe(name, spawnWindowsJob(tmpdir(), script, '', variants[name]))));
 
           JS
           cp windows-process-job.mjs trace-process-job.mjs
@@ -98,7 +106,3 @@ jobs:
         run: |
           cd apps/claudo-desktop
           node probe.mjs
-          if ($env:FIXTURE_ENVIRONMENT -eq 'inherited') {
-            (Get-Content windows-process-job.mjs -Raw).Replace('{ cwd, env, windowsHide: true', '{ cwd, env: process.env, windowsHide: true') | Set-Content windows-process-job.mjs
-          }
-          node --test --test-isolation=none --test-reporter=tap '--test-name-pattern=native Windows SSH renders|Native Windows launcher preserves|Windows PowerShell runs' test/windows-ssh-turn.test.mjs test/windows-stdio-mcp.test.mjs
