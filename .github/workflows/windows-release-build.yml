@@ -111,6 +111,8 @@ jobs:
             if ($reader.ReadUInt16() -ne $expectedMachine) { throw "Executable architecture does not match $env:ARCH." }
           } finally { $reader.Dispose() }
       - name: Run native Windows checks
+        env:
+          CODE_WORKBENCH_QA_VERBOSE: '1'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'

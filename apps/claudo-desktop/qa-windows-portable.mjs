@@ -92,6 +92,10 @@ async function checkPortable() {
       for await (const event of tests) {
         const label = cases.get(event.data?.name);
         if (event.type === 'test:pass' && label && !event.data.skip && !event.data.todo) verified.add(event.data.name);
+        if (event.type === 'test:fail' && process.env.CODE_WORKBENCH_QA_VERBOSE === '1') {
+          const error = event.data.details?.error;
+          console.error(error?.cause?.stack ?? error?.stack ?? event.data.name);
+        }
       }
       for (const [name, label] of cases) {
         if (!verified.has(name)) failures.push(label);
