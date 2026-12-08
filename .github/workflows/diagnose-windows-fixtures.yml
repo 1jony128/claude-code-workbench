@@ -104,5 +104,11 @@ jobs:
           cd apps/claudo-desktop
           node probe.mjs
           if ($env:FIXTURE_ENVIRONMENT -ne 'inherited') { exit 0 }
-          (Get-Content windows-process-job.mjs -Raw).Replace('{ cwd, env, windowsHide: true', '{ cwd, env: process.env, windowsHide: true') | Set-Content windows-process-job.mjs
+          $patch = @'
+            Microsoft.PowerShell.Core\Import-Module -Name ([IO.Path]::Combine($PSHOME, 'Modules', 'Microsoft.PowerShell.Utility', 'Microsoft.PowerShell.Utility.psd1'))
+            Microsoft.PowerShell.Core\Import-Module -Name ([IO.Path]::Combine($PSHOME, 'Modules', 'Microsoft.PowerShell.Management', 'Microsoft.PowerShell.Management.psd1'))
+            Add-Type -TypeDefinition
+          '@
+          $contents = Get-Content windows-process-job.mjs -Raw
+          $contents.Replace('  Add-Type -TypeDefinition', $patch) | Set-Content windows-process-job.mjs
           node --test --test-isolation=none --test-reporter=tap '--test-name-pattern=native Windows SSH renders|Native Windows launcher preserves|Windows PowerShell runs' test/windows-ssh-turn.test.mjs test/windows-stdio-mcp.test.mjs
