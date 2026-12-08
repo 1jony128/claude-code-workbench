@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 
-const environmentNames = new Set('SYSTEMROOT WINDIR SYSTEMDRIVE PATH PATHEXT COMSPEC USERPROFILE USERNAME HOME HOMEDRIVE HOMEPATH TEMP TMP APPDATA LOCALAPPDATA PROGRAMDATA PROGRAMFILES PROGRAMFILES(X86) PROGRAMW6432 PUBLIC'.split(' '));
+const environmentNames = new Set('SYSTEMROOT WINDIR SYSTEMDRIVE PATH PATHEXT COMSPEC USERPROFILE USERNAME HOME HOMEDRIVE HOMEPATH TEMP TMP APPDATA LOCALAPPDATA PROGRAMDATA PROGRAMFILES PROGRAMFILES(X86) PROGRAMW6432 PUBLIC PSMODULEANALYSISCACHEPATH'.split(' '));
 
 const jobClass = String.raw`
 using System;
@@ -82,8 +82,6 @@ ${extraTypes}
 `, 'utf16le').toString('base64');
   const executable = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => environmentNames.has(name.toUpperCase())));
-  // Windows PowerShell can stall during command discovery against its shared cache.
-  env.PSModuleAnalysisCachePath = 'NUL';
   env.NoDefaultCurrentDirectoryInExePath = '1';
   return spawn(executable, ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', bootstrap],
     { cwd, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });

@@ -54,7 +54,7 @@ An approved, installed plugin starts locally inside its own Windows Job Object. 
 
 ### Why the Windows shell runs in a Job Object
 
-The runner starts system PowerShell without a profile or console window and sends the command over stdin. The worker disables its own PowerShell module-analysis cache so startup does not wait on the shared user cache; it does not change the system or user configuration. A Windows Job Object with a non-inheritable kill-on-close handle makes revocation and cancellation stop the shell and its normal descendants. Stdin stays open after the command frame so the shell can exit when the app process disappears. It is not a filesystem or network sandbox and does not control work handed off to existing system services. The command does not run if the job cannot be set up. Provider credentials are not inherited from the app environment.
+The runner starts system PowerShell without a profile or console window and sends the command over stdin. The worker preserves the OS-configured PowerShell module-analysis cache path when present so managed Windows installations can use their prebuilt cache. It does not import the rest of the shell environment. A Windows Job Object with a non-inheritable kill-on-close handle makes revocation and cancellation stop the shell and its normal descendants. Stdin stays open after the command frame so the shell can exit when the app process disappears. It is not a filesystem or network sandbox and does not control work handed off to existing system services. The command does not run if the job cannot be set up. Provider credentials are not inherited from the app environment.
 
 ### Why task handoff happens before model inference
 
