@@ -34,7 +34,15 @@ jobs:
             }
             writeFileSync(path, code);
           }
-          if (process.env.FIXTURE_APARTMENT === 'MTA') patch('windows-process-job.mjs', [["'-NoLogo', '-NoProfile'", "'-NoLogo', '-Mta', '-NoProfile'"]]);
+          patch('windows-process-job.mjs', [
+            ["$ErrorActionPreference = 'Stop'", "[Console]::Error.WriteLine('wrapper start'); $ErrorActionPreference = 'Stop'"],
+            ['  Add-Type -TypeDefinition', "  [Console]::Error.WriteLine('wrapper compile'); Add-Type -TypeDefinition"],
+            ['  [ClaudeCommandJob]::Bind()', "  [Console]::Error.WriteLine('wrapper bind'); [ClaudeCommandJob]::Bind()"],
+            ['  $encoding =', "  [Console]::Error.WriteLine('wrapper encoding'); $encoding ="],
+            ['  Set-Location', "  [Console]::Error.WriteLine('wrapper cwd'); Set-Location"],
+            ['  ${script}', "  [Console]::Error.WriteLine('wrapper script'); ${script}"],
+            ...(process.env.FIXTURE_APARTMENT === 'MTA' ? [['{ cwd, env, windowsHide: true', '{ cwd, env: process.env, windowsHide: true']] : []),
+          ]);
           patch('windows-pdf.mjs', [
             ['  $owner =', "  [Console]::Error.WriteLine('pdf input'); $owner ="],
             ['  $bytes =', "  [Console]::Error.WriteLine('pdf input ready'); $bytes ="],
