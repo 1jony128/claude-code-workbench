@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code Workbench</title>
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/renderer.mjs"></script>
+</head>
+<body>
+<div class="app" id="app">
+  <aside class="sidebar" id="sidebar-pane" aria-label="Сессии">
+    <div class="pane-resizer pane-resizer-start" id="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="Ширина списка чатов" aria-controls="sidebar-pane" tabindex="0"></div>
+    <div class="title-drag"></div>
+    <nav class="nav">
+      <button class="row new" id="new" data-icon="plus">Создать</button>
+      <button class="row" id="search" data-icon="search">Поиск</button>
+      <button class="row" id="artifacts" data-icon="layers">Артефакты</button>
+      <button class="row" id="plugins" data-icon="plug">Плагины</button>
+      <button class="row" id="more" data-icon="more" aria-expanded="false">Ещё</button>
+    </nav>
+    <div class="sessions" id="sessions"></div>
+    <div class="profile">
+      <button id="account" class="row account" aria-expanded="false"><span class="avatar" aria-hidden="true">C</span><span>Claude</span><span class="push small-icon" data-icon="chevron"></span></button>
+    </div>
+  </aside>
+  <main class="workspace">
+    <header class="topbar">
+      <button class="icon sidebar-toggle" id="sidebar" aria-label="Показать или скрыть сессии" title="Сессии" data-icon="sidebar"></button>
+      <button class="session-title" id="session-title" aria-expanded="false">Новая сессия</button>
+      <span class="session-status" id="session-status" role="status" hidden></span>
+      <div class="top-controls">
+        <button class="link" id="help">Что нового</button>
+        <button class="icon" id="outline" title="Сообщения" aria-label="Список сообщений" data-icon="list"></button>
+        <button class="icon" id="context" title="Рабочая область" aria-label="Показать или скрыть рабочую область" aria-pressed="false" data-icon="panel"></button>
+      </div>
+    </header>
+    <div class="work-body">
+      <section class="conversation" aria-label="Чат">
+        <div class="scroll" id="scroll">
+          <div class="empty" id="empty">
+            <svg class="mascot" aria-hidden="true" width="38" height="29" viewBox="0 0 22 17" shape-rendering="crispEdges"><path fill="#dd8065" d="M5 1h12v2h3v2h-2v3h4v3h-3v-1h-1v6h-2v-3h-3v2h-2v-2H8v3H6v-6H4v1H0V8h4V5H2V3h3z"/><path fill="#2d211e" d="M7 5h2v2H7zm6 0h2v2h-2z"/></svg>
+            <div class="empty-box">
+              <button class="row" id="welcome-folder" data-icon="folder"><span id="welcome-project">Выбрать папку проекта</span><span class="push small-icon" id="project-check" data-icon="chevron"></span></button>
+              <button class="row" id="welcome-env"><span>Выбрать среду</span><span class="small-icon" data-icon="chevron"></span></button>
+            </div>
+            <button class="row resume" id="resume" hidden></button>
+          </div>
+          <div class="thread" id="thread" hidden>
+            <div id="started" class="started"></div>
+            <div id="records"></div>
+            <p class="activity" id="activity" role="status" hidden></p>
+            <div class="stream-text" id="stream" dir="auto"></div>
+            <div id="permission"></div>
+          </div>
+        </div>
+        <div class="bottom">
+          <button class="icon scroll-down" id="scroll-down" title="К последнему сообщению" aria-label="К последнему сообщению" data-icon="down" hidden></button>
+          <div class="notice" id="notice" role="alert" hidden></div>
+          <div id="outbox" class="outbox" role="region" aria-label="Очередь сообщений" hidden></div>
+          <div id="send-status" class="send-status" role="status" hidden></div>
+          <form id="composer" class="composer">
+            <div class="attachments" id="attachments" hidden></div>
+            <div class="compose-row">
+              <button class="icon attach" type="button" id="add" title="Добавить вложение" aria-label="Добавить вложение" aria-expanded="false" data-icon="plus"></button>
+              <textarea rows="1" id="prompt" aria-label="Сообщение" placeholder="Опишите задачу или задайте вопрос"></textarea>
+              <button class="icon dictation" type="button" id="dictation" title="Диктовать" aria-label="Диктовать" aria-pressed="false" data-icon="mic"></button>
+              <button class="icon send" type="submit" id="send" title="Отправить" aria-label="Отправить" data-icon="up" hidden></button>
+              <button class="icon stop" type="button" id="stop" title="Остановить ответ" aria-label="Остановить ответ" data-icon="stop" hidden></button>
+            </div>
+          </form>
+          <span class="sr-only" id="dictation-status" role="status"></span>
+          <div class="footer">
+            <div class="footer-group">
+              <button class="chip" id="environment" aria-expanded="false" data-icon="computer">Этот компьютер<span class="small-icon" data-icon="chevron"></span></button>
+              <button class="chip project-chip" id="project" aria-expanded="false" data-icon="folder"><span id="project-name">Выбрать папку</span><span class="small-icon" data-icon="chevron"></span></button>
+            </div>
+            <div class="footer-group preferences">
+              <span class="voice-wave" id="dictation-wave" aria-hidden="true" hidden></span>
+              <button class="chip" id="model" aria-expanded="false"><span id="model-name">Opus 5.5</span><span class="muted" id="effort-name">Средний</span></button>
+              <button class="chip" id="mode" aria-expanded="false">Вручную</button>
+              <button class="chip" type="button" id="full-access" aria-pressed="false" hidden>Полный доступ</button>
+              <button class="icon meter" id="meter" aria-label="Контекст" aria-controls="context-panel" aria-expanded="false" title="Контекст">
+                <svg class="ring" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                  <circle class="ring-track" cx="8" cy="8" r="6"></circle>
+                  <circle class="ring-value" id="context-ring-value" cx="8" cy="8" r="6" pathLength="100" stroke-dasharray="0 100"></circle>
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+      <aside id="workbench" class="workbench" aria-label="Рабочая область" hidden>
+        <div class="pane-resizer pane-resizer-end" id="workbench-resizer" role="separator" aria-orientation="vertical" aria-label="Ширина рабочей области" aria-controls="workbench" tabindex="0"></div>
+      </aside>
+      <aside class="context" id="context-panel" aria-label="Среда" hidden>
+        <div class="context-heading">Среда <span class="small-icon" data-icon="chevron"></span></div>
+        <div class="row" data-icon="computer"><span>Этот компьютер</span></div>
+        <button class="row" id="context-project" data-icon="folder"><span id="context-folder">Рабочая папка</span></button>
+        <button class="row" id="context-fork-origin" type="button" data-icon="layers" hidden><span>Исходный чат</span></button>
+        <div id="extra-directories"></div>
+        <button class="row" id="context-instructions" type="button" data-icon="file" aria-pressed="false" hidden>
+          <span>CLAUDE.md</span><span class="push muted" id="context-instructions-state"></span>
+        </button>
+        <div class="row" data-icon="monitor"><span>Remote Control</span><span class="switch push" aria-label="Недоступно" title="Доступно только в официальном Claude Desktop"></span></div>
+        <hr>
+        <div class="context-heading">Контекст <span class="push muted" id="context-value">—</span><progress id="context-progress" max="100" value="0" aria-label="Использование контекста"></progress></div>
+        <div class="context-breakdown" id="context-breakdown" hidden>
+          <p id="context-details-status" class="muted" role="status"></p>
+          <table id="context-details" aria-label="Разбивка контекста Claude Code" hidden>
+            <thead><tr><th scope="col">Категория</th><th scope="col">Токены</th><th scope="col">Доля</th></tr></thead>
+            <tbody id="context-categories"></tbody>
+          </table>
+          <button class="action" id="context-refresh" type="button">Обновить разбивку</button>
+        </div>
+        <div class="context-actions">
+          <button class="action" id="compact-context" type="button" disabled>Сжать контекст</button>
+          <button class="action" id="compact-context-focus" type="button" aria-label="Сжать контекст с уточнением" disabled>С уточнением…</button>
+          <button class="action" id="compact-context-prefix" type="button" disabled hidden>До выбранного ответа…</button>
+        </div>
+      </aside>
+    </div>
+    <section id="catalog-page" class="catalog-page" aria-label="Плагины" hidden></section>
+  </main>
+</div>
+<div id="popover" class="popover" role="region" hidden></div>
+<dialog id="dialog" aria-labelledby="dialog-title">
+  <header class="dialog-header"><h2 id="dialog-title"></h2><button class="icon" id="dialog-close" aria-label="Закрыть" data-icon="close"></button></header>
+  <div id="dialog-body"></div>
+</dialog>
+</body>
+</html>

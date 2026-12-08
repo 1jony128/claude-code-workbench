@@ -1,0 +1,24 @@
+{
+  "name": "claude-code-workbench-source",
+  "version": "1.8.126",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "start": "node apps/claudo-desktop/launch.mjs",
+    "test": "node --test --test-concurrency=1 apps/claudo-desktop/test/*.test.mjs",
+    "build:mac": "node apps/claudo-desktop/package-mac.mjs",
+    "build:win": "node apps/claudo-desktop/package-win.mjs"
+  },
+  "devDependencies": {
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0",
+    "node-pty": "1.2.0-beta.18",
+    "vite": "7.3.7"
+  },
+  "overrides": {
+    "tar": "8.1.5"
+  }
+}

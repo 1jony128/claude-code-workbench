@@ -1,0 +1,16 @@
+{
+  "name": "claudo-desktop",
+  "productName": "Code Workbench",
+  "version": "1.8.126",
+  "private": true,
+  "type": "module",
+  "main": "main.mjs",
+  "scripts": {
+    "start": "node launch.mjs",
+    "test": "node --test",
+    "package:mac": "node package-mac.mjs",
+    "package:win": "node package-win.mjs"
+  },
+  "description": "Personal desktop frontend for the Claude Code CLI with Claudo",
+  "author": "Code Workbench contributors"
+}
