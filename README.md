@@ -1,5 +1,7 @@
 # Code Workbench
 
+[Документация на русском](README.ru.md)
+
 An independent, source-available desktop application for Claude Code. It is not affiliated with Anthropic, Claudo or OpenChamber. The application does not include Claude Code, a model account, an API key, or access to anyone else's server.
 
 ## Downloads
