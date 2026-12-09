@@ -22,7 +22,7 @@ import { chatMediaType } from './ui/preview-kind.mjs';
 import { ProjectComparison } from './project-comparison.mjs';
 import { ProjectPreviews } from './project-preview.mjs';
 import { OutgoingQueue } from './outgoing-queue.mjs';
-import { importProjectMp3, mp3ImportBudget, readStableSnapshot, snapshotAttachment, snapshotBlock, sshFileAttachments } from './attachment-snapshot.mjs';
+import { importProjectMp3, matchesImageHeader, mp3ImportBudget, readStableSnapshot, snapshotAttachment, snapshotBlock, sshFileAttachments } from './attachment-snapshot.mjs';
 
 const url = 'claudo-desktop://app';
 const displayName = 'Code Workbench';
@@ -42,6 +42,8 @@ const imageBudget = 5 * mb;
 const sourceImageLimit = 24 * mb;
 const pathLabel = (path) => basename(path) || path;
 const attachments = new Map();
+const liveReadImages = new Map();
+let liveReadImageSize = 0;
 let rendererGeneration = 0;
 const runs = new Map();
 const forks = new Map();
@@ -451,7 +453,18 @@ const validMediaRevision = (value) => typeof value === 'string' && value.length 
 
 async function chatMediaRequest(request, parsed) {
   const missing = () => new Response(null, { status: 404 });
-  if (parsed.pathname !== '/' || !['GET', 'HEAD'].includes(request.method)) return missing();
+  if (!['GET', 'HEAD'].includes(request.method)) return missing();
+  if (parsed.pathname === '/read') {
+    const preview = liveReadImages.get(parsed.searchParams.get('record'));
+    const chat = parsed.searchParams.get('chat');
+    if (!preview || preview.chat !== chat || !state.sessions.some((entry) => entry.id === chat)) return missing();
+    return new Response(request.method === 'HEAD' ? null : preview.bytes, { headers: {
+      'content-type': preview.mime, 'content-length': String(preview.bytes.length),
+      'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
+      'content-security-policy': "sandbox; default-src 'none'; frame-ancestors 'none'",
+    } });
+  }
+  if (parsed.pathname !== '/') return missing();
   const preview = await resolveChatMedia(parsed.searchParams.get('chat'), parsed.searchParams.get('path')).catch(() => null);
   const revision = parsed.searchParams.get('revision');
   if (!preview || (preview.kind === 'video' && !revision) || (revision !== null && !validMediaRevision(revision))) return missing();
@@ -1068,6 +1081,38 @@ function compactFailure(detail) {
     : detail || 'Claude Code не подтвердил сжатие контекста.';
 }
 
+function forgetReadImage(recordId, notify = false) {
+  const preview = liveReadImages.get(recordId);
+  if (!preview) return;
+  liveReadImageSize -= preview.bytes.length;
+  liveReadImages.delete(recordId);
+  if (notify) emit({ type: 'recordUpdate', id: preview.chat, record: preview.record });
+}
+
+function rememberReadImage(chat, record, blocks) {
+  if (record.text !== 'Read' || record.outcome !== 'success' || !Array.isArray(blocks)) return;
+  for (const block of blocks) {
+    const source = block?.type === 'image' ? block.source : undefined;
+    if (source?.type !== 'base64' || typeof source.data !== 'string' ||
+        source.data.length > Math.ceil(imageBudget / 3) * 4) continue;
+    const bytes = Buffer.from(source.data, 'base64');
+    if (bytes.length > imageBudget || !matchesImageHeader(source.media_type, bytes) ||
+        bytes.toString('base64') !== source.data) continue;
+    forgetReadImage(record.id);
+    while (liveReadImages.size >= 32 || liveReadImageSize + bytes.length > 12 * mb) {
+      forgetReadImage(liveReadImages.keys().next().value, true);
+    }
+    liveReadImages.set(record.id, { chat, record, bytes, mime: source.media_type });
+    liveReadImageSize += bytes.length;
+    return;
+  }
+}
+
+function withReadImage(chat, record) {
+  const preview = liveReadImages.get(record.id);
+  return preview?.chat === chat ? { ...record, toolImage: true } : record;
+}
+
 function handleEvent(run, event) {
   const { id } = run.entry;
   if (run.entry.provider === 'ssh' && event.type === 'remote_activity') {
@@ -1211,7 +1256,8 @@ function handleEvent(run, event) {
       }
       const text = typeof part.content === 'string' ? part.content : Array.isArray(part.content) ? part.content.filter((block) => block.type === 'text').map((block) => block.text).join('\n') : '';
       record.output = clean(text).slice(0, 12000);
-      publish('recordUpdate', { record, affectsChanges: changedFiles([record]).length > 0 });
+      if (!run.entry.sideOf) rememberReadImage(id, record, part.content);
+      publish('recordUpdate', { record: withReadImage(id, record), affectsChanges: changedFiles([record]).length > 0 });
       run.tools.delete(part.tool_use_id);
     }
   } else if (event.type === 'control_request') {
@@ -1562,7 +1608,7 @@ function startTurn(entry, { text, attachmentIds, config, compactFocus, compactCh
         if (needsTitle) entry.autoTitlePending = true;
         emit({ type: 'storageError', id });
       }
-      emit({ type: 'complete', id, records: messages });
+      emit({ type: 'complete', id, records: messages.map((message) => withReadImage(id, message)) });
       try { if (!compactOnly || !stopped) notifyCompletion(id, outcome, { compaction: compactOnly }); }
       catch { notifications.delete(id); }
       finally {
@@ -2219,7 +2265,7 @@ const commands = {
   history(id) {
     session(id);
     const run = runs.get(id);
-    return { records: visibleHistory(id), partial: run ? redact(run.partial, run.key) : '', pending: run ? [...run.pending.values()].map(({ input, ...data }) => data) : [] };
+    return { records: visibleHistory(id).map((record) => withReadImage(id, record)), partial: run ? redact(run.partial, run.key) : '', pending: run ? [...run.pending.values()].map(({ input, ...data }) => data) : [] };
   },
   async copyResponse({ id, number = 1, recordId, part, destination } = {}) {
     session(id);
@@ -2459,6 +2505,7 @@ const commands = {
       sidebar: { ...state.sidebar, chats: state.sidebar.chats.filter((key) => key !== id) } });
     titleJobs.get(id)?.abort();
     history.delete(id);
+    for (const [recordId, preview] of liveReadImages) if (preview.chat === id) forgetReadImage(recordId);
     unsentForkDrafts.delete(id);
     bypassGrants.delete(id);
     autoWebSearch.delete(id);

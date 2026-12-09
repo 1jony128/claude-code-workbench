@@ -6,7 +6,7 @@ Code Workbench открывает чаты Claude Code и работает с ф
 
 ## Установка на Mac и Windows
 
-Скачайте ZIP из раздела **Assets** на [странице релиза](https://github.com/1jony128/claude-code-workbench/releases/tag/v1.8.126). Пункты **Source code** содержат исходники, а не готовое приложение.
+Скачайте ZIP из раздела **Assets** на [странице релиза](https://github.com/1jony128/claude-code-workbench/releases). Пункты **Source code** содержат исходники, а не готовое приложение.
 
 | Компьютер | Какой ZIP выбрать |
 | --- | --- |
@@ -17,7 +17,7 @@ Code Workbench открывает чаты Claude Code и работает с ф
 
 Если не знаете архитектуру, на Mac откройте ** → Об этом Mac**, на Windows откройте **Параметры → Система → О системе** и найдите **Тип системы**.
 
-1. Сверьте SHA-256 архива с [`SHA256SUMS.txt`](https://github.com/1jony128/claude-code-workbench/releases/download/v1.8.126/SHA256SUMS.txt).
+1. Сверьте SHA-256 архива с `SHA256SUMS.txt` из того же релиза.
 2. Распакуйте ZIP целиком. На Mac откройте `Code Workbench.app`. На Windows откройте `Code Workbench.exe` внутри распакованной папки. Для готовой Windows-сборки не нужны WSL и пересборка.
 3. Откройте нижнее меню приложения → **Настройки** и выберите подключение для новых чатов.
 
@@ -25,15 +25,15 @@ Code Workbench открывает чаты Claude Code и работает с ф
 
 ```sh
 # macOS
-shasum -a 256 Code-Workbench-1.8.126-macOS-arm64.zip
+shasum -a 256 Code-Workbench-1.8.127-macOS-arm64.zip
 ```
 
 ```powershell
 # Windows
-Get-FileHash -Algorithm SHA256 .\Code-Workbench-1.8.126-Windows-x64.zip
+Get-FileHash -Algorithm SHA256 .\Code-Workbench-1.8.127-Windows-x64.zip
 ```
 
-**Первый релиз имеет статус Preview.** macOS-сборка не прошла нотариализацию Apple, а у Windows-сборки нет доверенной подписи издателя. Система может запретить запуск. Не отключайте защиту системы. SHA-256 подтверждает совпадение файла с опубликованным архивом, но не заменяет цифровую подпись.
+**Сборки отмечены как Preview.** macOS-сборка не прошла нотариализацию Apple, а у Windows-сборки нет доверенной подписи издателя. Система может запретить запуск. Не отключайте защиту системы. SHA-256 подтверждает совпадение файла с опубликованным архивом, но не заменяет цифровую подпись.
 
 ## Подключить свой сервер по SSH
 

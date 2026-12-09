@@ -315,12 +315,24 @@ export function recordView(record, openReference, mediaContext) {
     const status = record.outcome === 'success' ? ' · выполнено' : record.outcome === 'error' ? ' · не выполнено' : '';
     details.append(el('summary', '', (names[record.text] || record.text) + status), el('pre', '', record.detail));
     if (record.output) details.append(el('pre', '', record.output));
-    if (mediaContext && record.outcome === 'success' && typeof record.previewPath === 'string' &&
+    const inlineImage = mediaContext && record.text === 'Read' && record.outcome === 'success' && record.toolImage === true;
+    if (!inlineImage && mediaContext && record.outcome === 'success' && typeof record.previewPath === 'string' &&
         chatMediaType(record.previewPath)?.kind === 'image') {
       details.append(mediaCard(mediaContext, record.previewPath, record.previewPath, 'image', record.previewRevision));
     }
     if (record.outcome === 'error') details.classList.add('tool-error');
     node.append(details);
+    if (inlineImage) {
+      const preview = el('div', 'chat-media');
+      const img = el('img');
+      img.alt = 'Изображение из результата чтения';
+      img.decoding = 'async';
+      img.loading = 'lazy';
+      img.addEventListener('error', () => preview.remove(), { once: true });
+      img.src = 'claudo-desktop://media/read?' + new URLSearchParams({ chat: mediaContext.id, record: record.id });
+      preview.append(img);
+      node.append(preview);
+    }
   } else node.textContent = record.text;
   return node;
 }
