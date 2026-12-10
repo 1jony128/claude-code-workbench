@@ -56,6 +56,10 @@ int main(int argc, char **argv) {
         auto params = whisper_full_default_params(final ? WHISPER_SAMPLING_BEAM_SEARCH : WHISPER_SAMPLING_GREEDY);
         const unsigned cores = std::thread::hardware_concurrency();
         params.n_threads = static_cast<int>(std::clamp(cores > 1 ? cores - 1 : 1u, 1u, 6u));
+        // Whisper's default encoder processes a 30-second window. Allow headroom
+        // for padding and VAD while keeping short dictation fragments cheaper.
+        const int frames = static_cast<int>((size + 319) / 320);
+        params.audio_ctx = std::clamp(((frames + 64 + 31) / 32) * 32, 512, whisper_n_audio_ctx(context.get()));
         params.language = "ru";
         params.initial_prompt = vocabulary;
         params.no_context = true;

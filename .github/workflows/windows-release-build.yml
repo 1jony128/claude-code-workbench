@@ -110,6 +110,7 @@ jobs:
             $expectedMachine = if ($env:ARCH -eq 'arm64') { 0xaa64 } else { 0x8664 }
             if ($reader.ReadUInt16() -ne $expectedMachine) { throw "Executable architecture does not match $env:ARCH." }
           } finally { $reader.Dispose() }
+      - run: node --test apps/claudo-desktop/test/dictation-engine.test.mjs apps/claudo-desktop/test/dictation-ui.test.mjs apps/claudo-desktop/test/speech-buffer.test.mjs
       - name: Run native Windows checks
         env:
           CODE_WORKBENCH_QA_VERBOSE: '1'

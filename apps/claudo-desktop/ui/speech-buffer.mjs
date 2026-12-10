@@ -2,8 +2,9 @@ export const sampleRate = 16000;
 const preroll = 0.3 * sampleRate;
 const minSpeech = 0.25 * sampleRate;
 const phraseGap = 0.6 * sampleRate;
-const partialStep = 1.2 * sampleRate;
-const maxPhrase = 15 * sampleRate;
+const firstPartial = 0.8 * sampleRate;
+const partialStep = 1.6 * sampleRate;
+const maxPhrase = 6 * sampleRate;
 const overlapSamples = 0.6 * sampleRate;
 
 function concat(frames) {
@@ -39,7 +40,8 @@ export class SpeechBuffer {
   }
 
   #finalize(keepOverlap) {
-    const voiced = this.#voiced >= minSpeech;
+    // New speech after a forced split is a continuation, even if its tail is short.
+    const voiced = this.#voiced >= minSpeech || (this.#overlap && this.#voiced > 0);
     if (voiced) this.#finals.push({
       phrase: this.#phrase, overlap: this.#overlap, final: true, samples: concat(this.#frames).buffer,
     });
@@ -56,7 +58,7 @@ export class SpeechBuffer {
   next() {
     const final = this.#finals.shift();
     if (final) return final;
-    if (this.#voiced < minSpeech || this.#samples - this.#prevPartial < partialStep) return null;
+    if (this.#voiced < minSpeech || this.#samples - this.#prevPartial < (this.#prevPartial ? partialStep : firstPartial)) return null;
     this.#prevPartial = this.#samples;
     return { phrase: this.#phrase, overlap: this.#overlap, final: false, samples: concat(this.#frames).buffer };
   }
@@ -73,7 +75,7 @@ export function appendPhrase(previous, text, overlap = false) {
     const right = text.split(/\s+/u);
     for (let n = Math.min(4, left.length, right.length); n > 0; --n) {
       const words = right.slice(0, n).map(word);
-      if (words.join('').length >= 4 && left.slice(-n).every((part, i) => word(part) === words[i])) {
+      if (words.join('').length >= 2 && left.slice(-n).every((part, i) => word(part) === words[i])) {
         text = right.slice(n).join(' ');
         if (text) previous = previous.replace(/[.,!?;:]+$/u, '') + (right[n - 1].match(/[.,!?;:]+$/u)?.[0] ?? '');
         break;

@@ -3053,7 +3053,7 @@ document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !dialog.open) {
     if (event.isComposing || event.repeat) return;
     if (anchor) closeMenu(true);
-    else if (dictation.active) dictation.cancel();
+    else if (dictation.active) dictation.cancel({ keepRecognized: true });
     else if (running() || forkActivity(selected) === 'creating') void guarded(() => invoke('stop', selected))();
     else if (event.target === prompt && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
         !prompt.value && !draftFiles.length && !submitting && selected && !rewindRestriction(current())) {

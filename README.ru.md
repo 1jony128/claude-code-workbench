@@ -25,12 +25,12 @@ Code Workbench открывает чаты Claude Code и работает с ф
 
 ```sh
 # macOS
-shasum -a 256 Code-Workbench-1.8.127-macOS-arm64.zip
+shasum -a 256 Code-Workbench-1.8.128-macOS-arm64.zip
 ```
 
 ```powershell
 # Windows
-Get-FileHash -Algorithm SHA256 .\Code-Workbench-1.8.127-Windows-x64.zip
+Get-FileHash -Algorithm SHA256 .\Code-Workbench-1.8.128-Windows-x64.zip
 ```
 
 **Сборки отмечены как Preview.** macOS-сборка не прошла нотариализацию Apple, а у Windows-сборки нет доверенной подписи издателя. Система может запретить запуск. Не отключайте защиту системы. SHA-256 подтверждает совпадение файла с опубликованным архивом, но не заменяет цифровую подпись.

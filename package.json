@@ -1,6 +1,6 @@
 {
   "name": "claude-code-workbench-source",
-  "version": "1.8.127",
+  "version": "1.8.128",
   "private": true,
   "type": "module",
   "engines": {

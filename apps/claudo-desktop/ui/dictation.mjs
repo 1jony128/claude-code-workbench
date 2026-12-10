@@ -6,6 +6,7 @@ const states = {
   opening: ['Отменить запуск диктовки', 'Включаю микрофон…'],
   recording: ['Остановить диктовку и оставить текст в черновике', 'Слушаю…'],
   processing: ['Завершаю распознавание', 'Распознаю…'],
+  retry: ['Повторить локальное распознавание', 'Запись сохранена до закрытия диктовки. Нажмите, чтобы повторить.'],
 };
 
 export function createDictation({ invoke, button, editor, meter, status, onChange, onError, beforeStart }) {
@@ -22,7 +23,7 @@ export function createDictation({ invoke, button, editor, meter, status, onChang
     button.setAttribute('aria-label', label);
     button.setAttribute('aria-pressed', String(next === 'recording'));
     button.dataset.phase = next;
-    button.replaceChildren(icon(next === 'idle' ? 'mic' : 'stop'));
+    button.replaceChildren(icon(next === 'idle' || next === 'retry' ? 'mic' : 'stop'));
     meter.hidden = next !== 'recording';
     editor.readOnly = next !== 'idle';
     status.textContent = message;
@@ -71,8 +72,8 @@ export function createDictation({ invoke, button, editor, meter, status, onChang
   }
 
   async function pump(item) {
-    if (item.busy || session !== item) return;
-    const next = item.buffer.next();
+    if (item.busy || session !== item || phase === 'retry') return;
+    const next = item.pendingFinal ?? item.buffer.next();
     if (!next) {
       if (item.finished) {
         const hasText = Boolean(item.stable);
@@ -83,10 +84,17 @@ export function createDictation({ invoke, button, editor, meter, status, onChang
     }
     item.busy = true;
     try {
-      const text = await invoke('dictationRecognize', { id: item.id, samples: next.samples, final: next.final });
+      const request = { id: item.id, samples: next.samples, final: next.final };
+      let text = await invoke('dictationRecognize', request);
       if (session !== item) return;
       if (next.final) {
-        item.stable = appendPhrase(item.stable, text || (item.partialPhrase === next.phrase ? item.partial : ''), next.overlap);
+        if (!text && (item.stable || (item.partial && item.partialPhrase === next.phrase))) {
+          text = await invoke('dictationRecognize', request);
+          if (session !== item) return;
+          if (!text) throw new Error('An empty final cannot confirm the rest of the draft');
+        }
+        item.pendingFinal = undefined;
+        item.stable = appendPhrase(item.stable, text, next.overlap);
         item.partial = '';
         item.partialPhrase = undefined;
       } else if (text) {
@@ -95,10 +103,18 @@ export function createDictation({ invoke, button, editor, meter, status, onChang
       }
       item.display = next.final ? item.stable : appendPhrase(item.stable, item.partial, next.overlap);
       editor.value = insertSpeech(item.draft, item.at, item.display);
-    } catch (error) { fail(item, error); }
-    finally {
+    } catch {
+      if (session !== item) return;
+      if (next.final) {
+        item.pendingFinal = next;
+        show('retry');
+        requestFlush(item);
+        item.resolveFinish?.(false);
+        onError('Аудио осталось в памяти. Нажмите микрофон, чтобы повторить, или Esc, чтобы оставить распознанный текст.');
+      }
+    } finally {
       item.busy = false;
-      if (session === item) void pump(item);
+      if (session === item && phase !== 'retry') void pump(item);
     }
   }
 
@@ -107,17 +123,27 @@ export function createDictation({ invoke, button, editor, meter, status, onChang
     item.finished = true;
     disposeCapture(item);
     item.buffer.finish();
-    void pump(item);
+    if (phase !== 'retry') void pump(item);
   }
 
-  function finish() {
-    const item = session;
-    if (phase === 'processing') return item.completion;
-    if (phase !== 'recording' || !item) return Promise.resolve(false);
-    item.completion = new Promise((resolve) => { item.resolveFinish = resolve; });
-    show('processing');
+  function requestFlush(item) {
+    if (item.finished || item.flushTimer !== undefined) return;
     item.flushTimer = setTimeout(() => finalize(item), 200);
     item.node.port.postMessage('flush');
+  }
+
+  function finish(retryRequested = false) {
+    const item = session;
+    if (phase === 'processing') return item.completion;
+    if (!item || (phase !== 'recording' && !(phase === 'retry' && retryRequested && item.finished))) return Promise.resolve(false);
+    const retry = phase === 'retry';
+    item.completion = new Promise((resolve) => { item.resolveFinish = resolve; });
+    show('processing');
+    if (retry) {
+      void pump(item);
+      return item.completion;
+    }
+    requestFlush(item);
     return item.completion;
   }
 
@@ -132,7 +158,6 @@ export function createDictation({ invoke, button, editor, meter, status, onChang
     try {
       await invoke('dictationStart', item.id);
       if (session !== item) return;
-      void invoke('dictationReady', item.id).catch((error) => fail(item, error));
       if (!navigator.mediaDevices) throw new Error('Запись с микрофона недоступна.');
       const stream = await navigator.mediaDevices.getUserMedia({ audio: {
         channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true,
@@ -171,6 +196,7 @@ export function createDictation({ invoke, button, editor, meter, status, onChang
     if (phase === 'idle') void start();
     else if (phase === 'opening') end(session, false);
     else if (phase === 'recording') finish();
+    else if (phase === 'retry') void finish(true);
   });
 
   return {
@@ -179,6 +205,8 @@ export function createDictation({ invoke, button, editor, meter, status, onChang
     get originalDraft() { return session?.draft ?? ''; },
     get placeholder() { return states[phase][1]; },
     finish,
-    cancel() { if (session) end(session, false); },
+    cancel({ keepRecognized = false } = {}) {
+      if (session) end(session, keepRecognized && phase === 'retry' && Boolean(session.display));
+    },
   };
 }

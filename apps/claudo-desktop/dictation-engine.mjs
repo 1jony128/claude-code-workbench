@@ -57,7 +57,7 @@ export async function runWhisperCli(executable, paths, samples, final, signal, e
   signal.throwIfAborted();
   const wav = encodeDictationWav(samples);
   const threads = String(Math.max(1, Math.min(6, availableParallelism() - 1)));
-  const context = String(Math.min(1500, Math.max(768, Math.ceil(samples.byteLength / (4 * 320)) + 64)));
+  const context = String(Math.min(1500, Math.max(512, Math.ceil(samples.byteLength / (4 * 320)) + 64)));
   const cwd = dirname(paths[0]);
   // Windows spawns with a Unicode working directory, even when the CLI's
   // narrow argv encoding cannot represent its absolute path.
@@ -97,12 +97,23 @@ export async function runWhisperCli(executable, paths, samples, final, signal, e
   });
 }
 
-function connectWorker(executable, paths) {
+export async function recognizeWindowsDictation(executable, paths, samples, final, signal, executableArgs = []) {
+  try {
+    return await runWhisperCli(executable, paths, samples, final, signal, executableArgs);
+  } catch {
+    signal.throwIfAborted();
+    if (!final) return ''; // The full phrase stays in the renderer for final inference.
+    return runWhisperCli(executable, paths, samples, true, signal, executableArgs);
+  }
+}
+
+function connectWorker(executable, paths, { executableArgs, startupTimeout, partialTimeout, finalTimeout }) {
   // Forward no provider credentials or API configuration to the native helper.
-  const child = spawn(executable, paths, { stdio: ['pipe', 'pipe', 'ignore'], env: {}, windowsHide: true });
+  const child = spawn(executable, [...executableArgs, ...paths], { stdio: ['pipe', 'pipe', 'ignore'], env: {}, windowsHide: true });
   let data = Buffer.alloc(0);
   let waiting;
   let closed = false;
+  const exited = new Promise((resolve) => child.once('close', resolve));
 
   function close(message = workerFailure) {
     if (closed) return;
@@ -112,7 +123,7 @@ function connectWorker(executable, paths) {
       waiting.reject(new Error(message));
       waiting = undefined;
     }
-    child.kill();
+    child.kill('SIGKILL');
   }
   function readReply(timeout, timeoutMessage) {
     if (closed || waiting) return Promise.reject(new Error(workerFailure));
@@ -121,7 +132,7 @@ function connectWorker(executable, paths) {
     });
   }
 
-  const ready = readReply(30_000, 'Локальный Whisper слишком долго запускается.');
+  const ready = readReply(startupTimeout, 'Локальный Whisper слишком долго запускается.');
   ready.catch(() => {});
   child.once('error', () => close());
   child.once('exit', () => close());
@@ -144,10 +155,10 @@ function connectWorker(executable, paths) {
   });
 
   return {
-    close, ready,
+    close, ready, exited,
     async recognize(samples, final) {
       await ready;
-      const response = readReply(12_000, 'Whisper слишком долго распознаёт запись.');
+      const response = readReply(final ? finalTimeout : partialTimeout, 'Whisper слишком долго распознаёт запись.');
       if (!closed) {
         const header = Buffer.allocUnsafe(8);
         header.writeUInt32LE(samples.byteLength / 4);
@@ -156,6 +167,36 @@ function connectWorker(executable, paths) {
         child.stdin.write(Buffer.from(samples));
       }
       return response;
+    },
+  };
+}
+
+export function createMacDictationWorker(executable, paths, signal, {
+  executableArgs = [], startupTimeout = 35_000, partialTimeout = 4_000, finalTimeout = 25_000,
+} = {}) {
+  let worker;
+  function getWorker() {
+    signal.throwIfAborted();
+    return worker ??= connectWorker(executable, paths, { executableArgs, startupTimeout, partialTimeout, finalTimeout });
+  }
+  signal.addEventListener('abort', () => worker?.close('Диктовка остановлена.'), { once: true });
+  getWorker(); // Load the model while the microphone opens.
+  return {
+    get ready() { return getWorker().ready; },
+    async recognize(samples, final) {
+      const attempts = final ? 2 : 1;
+      for (let i = 0; i < attempts; i++) {
+        const current = getWorker();
+        try { return await current.recognize(samples, final); }
+        catch (error) {
+          current.close();
+          await current.exited;
+          if (worker === current) worker = undefined;
+          signal.throwIfAborted();
+          if (!final) return ''; // The complete phrase stays in the renderer's buffer.
+          if (i === attempts - 1) throw error;
+        }
+      }
     },
   };
 }
@@ -207,10 +248,8 @@ export class DictationEngine {
       this.#verified.set(path, identity);
     }));
     active.abort.signal.throwIfAborted();
-    if (this.windows) return { recognize: (samples, final) => runWhisperCli(this.executable, paths, samples, final, active.abort.signal) };
-    const worker = connectWorker(this.executable, paths);
-    active.abort.signal.addEventListener('abort', () => worker.close('Диктовка остановлена.'), { once: true });
-    return worker;
+    if (this.windows) return { recognize: (samples, final) => recognizeWindowsDictation(this.executable, paths, samples, final, active.abort.signal) };
+    return createMacDictationWorker(this.executable, paths, active.abort.signal);
   }
 
   async recognize({ id, samples, final } = {}) {
